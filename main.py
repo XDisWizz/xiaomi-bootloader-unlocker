@@ -6,6 +6,8 @@ Automated bootloader unlock application with NTP time sync and millisecond preci
 import argparse
 import sys
 
+from config import DEFAULT_FEED_TIME_MS
+
 __version__ = "1.0.0"
 __author__ = "mobilteknolojileri"
 
@@ -18,7 +20,7 @@ def parse_arguments() -> argparse.Namespace:
         epilog='''
 Examples:
   python main.py                  # Interactive mode (prompts for delay)
-  python main.py --delay 888      # Use 888ms delay
+  python main.py --delay 300      # Use 300ms delay
   python main.py -d 500           # Use 500ms delay
         '''
     )
@@ -27,7 +29,7 @@ Examples:
         type=float,
         default=None,
         metavar='MS',
-        help='Delay in milliseconds before midnight (default: 888)'
+        help=f'Delay in milliseconds before midnight (default: {DEFAULT_FEED_TIME_MS})'
     )
     parser.add_argument(
         '-v', '--version',
@@ -46,7 +48,7 @@ def main() -> None:
     print(f"📝 Log file: {log_path}\n")
 
     from auth import authenticate_user
-    from config import get_feed_time_configuration, DEFAULT_FEED_TIME_MS
+    from config import get_feed_time_configuration
     from bootloader import run_bootloader_unlock
 
     token = authenticate_user()
