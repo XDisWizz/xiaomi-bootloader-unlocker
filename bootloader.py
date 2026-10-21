@@ -79,6 +79,8 @@ def request_worker(
             elif apply_result == 4:
                 deadline = data.get("deadline_format", "?")
                 print(Fore.YELLOW + f"   Thread-{thread_id}: Blocked until {deadline}.")
+            else:
+                print(Fore.YELLOW + f"   Thread-{thread_id}: Unknown apply result: {apply_result}")
         elif code == 100001:
             print(Fore.RED + f"   Thread-{thread_id}: Request error (100001)")
         elif code == 100003:
@@ -89,8 +91,8 @@ def request_worker(
         else:
             print(Fore.RED + f"   Thread-{thread_id}: No response code")
 
-    except Exception:
-        pass
+    except Exception as e:
+        print(Fore.RED + f"   Thread-{thread_id}: Error: {e}")
 
 
 def run_bootloader_unlock(cookie_value: str, feed_time_shift: float) -> None:
