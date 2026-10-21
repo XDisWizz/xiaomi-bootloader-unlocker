@@ -32,11 +32,14 @@ def authenticate_user() -> str:
         SystemExit: If authentication fails after user cancellation.
     """
     headers = {"User-Agent": USER_AGENT}
-    
+    ask_credentials = True
+
     while True:
         cookies = {}
-        username = input("Xiaomi account (email or phone): ")
-        password = getpass("Password: ")
+        if ask_credentials:
+            username = input("Xiaomi account (email or phone): ")
+            password = getpass("Password: ")
+        ask_credentials = True
         hashed_password = hashlib.md5(password.encode()).hexdigest().upper()
         
         try:
@@ -68,8 +71,17 @@ def authenticate_user() -> str:
                 print("❌ Incorrect username or password. Please try again.\n")
                 continue
             
+            # Xiaomi asks for an extra check on logins it finds unfamiliar,
+            # not only when 2FA is turned on
             if 'notificationUrl' in result:
-                print("⚠️ Account verification required (2FA enabled). Please disable it.\n")
+                verify_url = result['notificationUrl']
+                if verify_url.startswith('/'):
+                    verify_url = BASE_URL + verify_url
+                print("⚠️ Xiaomi wants to verify this login.")
+                print("   Open this link in your browser and complete the check:")
+                print(f"   {verify_url}\n")
+                input("Press Enter to try again (Ctrl+C to quit)...")
+                ask_credentials = False
                 continue
             
             # Step 3: Generate client signature
