@@ -73,14 +73,14 @@ Check your latency with `ping sgp-api.buy.mi.com`:
 
 ## FAQ
 
-**It showed errors. Did it fail?**
-Not necessarily. One request can get through while others fail. Run the tool again: if you were approved, it says `Already approved`.
+**It said the quota is full or showed errors. Did it fail?**
+Not necessarily. One request can get through while others report a full quota or an error. Run the tool again: if you were approved, it says `Already approved`.
 
-**It says Xiaomi wants to verify the login (2FA)?**
-Xiaomi asks for an extra check on logins it finds unfamiliar. Open the link the tool prints, complete the check in your browser, then press Enter. If it keeps asking, log in once at [account.xiaomi.com](https://account.xiaomi.com) on the same PC and network, then try again.
-
-**It didn't get a slot, what now?**
+**Not approved, what now?**
 Try again the next day. The quota fills fast.
+
+**Does it work with 2FA enabled?**
+No. You need to temporarily disable 2FA for the login to work.
 
 **Does it work on mobile?**
 Yes, with Pydroid 3 on Android. PC gives better timing accuracy.
