@@ -141,7 +141,7 @@ def run_bootloader_unlock(cookie_value: str, feed_time_shift: float) -> None:
 
     print(Style.BRIGHT + Fore.CYAN + "\n" + "=" * 60)
     print("Done. Check the results above.")
-    print("Some requests may show errors even if your application was approved.")
+    print("Your application may be approved even if requests said the quota is full or showed errors.")
     print("Run the tool again to check: it says \"Already approved\" if it worked.")
     print("=" * 60 + Style.RESET_ALL)
     input("\nPress Enter to exit...")
