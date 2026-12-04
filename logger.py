@@ -6,28 +6,33 @@ Duplicates all terminal output to a timestamped log file in the logs/ folder.
 import os
 import re
 import sys
+import threading
 from datetime import datetime
 
 
 class TeeOutput:
-    """Duplicates output to both terminal and a log file."""
+    """Thread-safe output duplicator to both terminal and a log file."""
 
     def __init__(self, log_path: str):
         self.terminal = sys.__stdout__
         self.log_file = open(log_path, "w", encoding="utf-8")
+        self._lock = threading.Lock()
 
     def write(self, message: str):
-        self.terminal.write(message)
-        clean = re.sub(r'\x1b\[[0-9;]*m', '', message)
-        self.log_file.write(clean)
-        self.log_file.flush()
+        with self._lock:
+            self.terminal.write(message)
+            clean = re.sub(r'\x1b\[[0-9;]*m', '', message)
+            self.log_file.write(clean)
+            self.log_file.flush()
 
     def flush(self):
-        self.terminal.flush()
-        self.log_file.flush()
+        with self._lock:
+            self.terminal.flush()
+            self.log_file.flush()
 
     def close(self):
-        self.log_file.close()
+        with self._lock:
+            self.log_file.close()
 
 
 def setup_logging() -> str:

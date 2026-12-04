@@ -80,10 +80,28 @@ Not necessarily. One request can get through while others report a full quota or
 Try again the next day. The quota fills fast.
 
 **Does it work with 2FA enabled?**
-No. You need to temporarily disable 2FA for the login to work.
+Yes! On PC it opens Helium browser via CDP so you can complete 2FA normally. On Android Termux you can export your 30-day session from PC (`python main.py --export-session`) and import it with `miboot --import`, or sign in via terminal OTP/manual token.
 
 **Does it work on mobile?**
-Yes, with Pydroid 3 on Android. PC gives better timing accuracy.
+Yes — native Termux on Android is fully supported with automatic `termux-wake-lock`, pre-warmed TLS connections, and sub-millisecond timing.
+
+## Termux (Android)
+
+### One-click install
+```bash
+curl -fsSL https://raw.githubusercontent.com/XDisWizz/xiaomi-bootloader-unlocker/main/termux/install.sh | bash
+```
+
+### Transfer 30-day session from PC (skips 2FA on phone)
+1. On PC: `python main.py --export-session` (copy the `MIBOOT1:...` string)
+2. In Termux: `miboot --import` (paste the string)
+3. Verify anytime: `miboot-check`
+4. Before Beijing midnight: `miboot` (press Enter for `AUTO` warm-RTT delay)
+
+### Complete uninstall
+```bash
+miboot-uninstall
+```
 
 **Will I get banned?**
 The tool sends one burst of 30 requests at the daily reset and stops. No bans have been reported for this, but use it at your own risk.

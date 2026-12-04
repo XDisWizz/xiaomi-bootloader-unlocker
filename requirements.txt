@@ -3,3 +3,4 @@ ntplib>=0.4.0
 pytz>=2024.1
 urllib3>=2.1.0
 colorama>=0.4.6
+websockets>=12.0

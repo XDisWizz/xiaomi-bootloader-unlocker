@@ -1,10 +1,13 @@
 """
 Time synchronization module.
-Provides accurate Beijing time synchronization using NTP servers.
+Provides high-precision Beijing time synchronization using multi-server NTP
+and a monotonic perf_counter clock anchor.
 """
 
+import statistics
 import time
-from datetime import datetime, timezone, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import ntplib
@@ -12,92 +15,123 @@ import pytz
 from colorama import Fore
 
 NTP_SERVERS = [
+    "pool.ntp.org",
+    "time.cloudflare.com",
+    "time.google.com",
     "ntp0.ntp-servers.net",
     "ntp1.ntp-servers.net",
     "ntp2.ntp-servers.net",
     "ntp3.ntp-servers.net",
-    "ntp4.ntp-servers.net",
-    "ntp5.ntp-servers.net",
-    "ntp6.ntp-servers.net"
 ]
 
 BEIJING_TZ = pytz.timezone("Asia/Shanghai")
 
 
-def get_initial_beijing_time() -> Optional[datetime]:
+@dataclass
+class ClockAnchor:
+    """Monotonic clock anchor bound to true UTC epoch seconds from NTP."""
+
+    utc_at_anchor: float
+    perf_at_anchor: float
+    offset_sec: float
+    best_delay_ms: float
+    samples_used: int
+
+
+def sync_beijing_time(max_samples: int = 4, quiet: bool = False) -> Optional[ClockAnchor]:
     """
-    Get the current Beijing time from NTP servers.
-    
+    Synchronize with multiple NTP servers and return a monotonic ClockAnchor.
+
+    Args:
+        max_samples: Maximum number of successful NTP responses to collect.
+        quiet: Suppress console output when True.
+
     Returns:
-        datetime: Current Beijing time if successful, None if all servers failed.
+        ClockAnchor if at least one server responded, None otherwise.
     """
     client = ntplib.NTPClient()
-    
+    samples: list[tuple[float, float, float, float]] = []
+
+    if not quiet:
+        print(Fore.YELLOW + "\n[Sync] " + Fore.WHITE + "Synchronizing time via NTP servers...")
+
     for server in NTP_SERVERS:
-        try:
-            print(Fore.YELLOW + "\n[Sync] " + Fore.WHITE + f"Connecting to {server}...")
-            response = client.request(server, version=3)
-            ntp_time = datetime.fromtimestamp(response.tx_time, timezone.utc)
-            beijing_time = ntp_time.astimezone(BEIJING_TZ)
-            print(Fore.GREEN + "[Sync] " + Fore.WHITE + f"Beijing time: {beijing_time.strftime('%Y-%m-%d %H:%M:%S.%f')}")
-            return beijing_time
-        except ntplib.NTPException as e:
-            print(Fore.RED + f"[Sync] " + Fore.WHITE + f"{server} failed: {e}")
-        except Exception as e:
-            print(Fore.RED + f"[Sync] " + Fore.WHITE + f"{server} error: {e}")
-    
-    print(Fore.RED + "[Error] " + Fore.WHITE + "Could not connect to any NTP server.")
-    return None
-
-
-def get_synchronized_beijing_time(start_beijing_time: datetime, start_timestamp: float) -> datetime:
-    """
-    Calculate the current Beijing time based on elapsed local time.
-    
-    Args:
-        start_beijing_time: The initial synchronized Beijing time.
-        start_timestamp: The local timestamp when sync occurred.
-        
-    Returns:
-        datetime: Current estimated Beijing time.
-    """
-    elapsed = time.time() - start_timestamp
-    current_time = start_beijing_time + timedelta(seconds=elapsed)
-    return current_time
-
-
-def wait_until_target_time(
-    start_beijing_time: datetime,
-    start_timestamp: float,
-    feed_time_shift: float
-) -> None:
-    """
-    Wait until the target time before midnight.
-    
-    Args:
-        start_beijing_time: The initial synchronized Beijing time.
-        start_timestamp: The local timestamp when sync occurred.
-        feed_time_shift: Delay in milliseconds before midnight.
-    """
-    feed_time_shift_seconds = feed_time_shift / 1000
-    next_day = start_beijing_time + timedelta(days=1)
-    
-    print(Fore.CYAN + "\n[Scheduler] " + Fore.WHITE + "Preparing bootloader unlock request")
-    print(Fore.CYAN + "[Config] " + Fore.WHITE + f"Delay: {feed_time_shift:.2f} ms before midnight")
-    
-    target_time = next_day.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(seconds=feed_time_shift_seconds)
-    print(Fore.CYAN + "[Target] " + Fore.WHITE + f"Will send at: {target_time.strftime('%Y-%m-%d %H:%M:%S.%f')}")
-    print(Fore.YELLOW + "\n⏳ Waiting... Do not close this window.\n")
-
-    while True:
-        current_time = get_synchronized_beijing_time(start_beijing_time, start_timestamp)
-        time_diff = target_time - current_time
-
-        if time_diff.total_seconds() > 1:
-            time.sleep(min(1.0, time_diff.total_seconds() - 1))
-        elif current_time >= target_time:
-            print(Fore.GREEN + f"[Trigger] " + Fore.WHITE + f"Target time reached: {current_time.strftime('%Y-%m-%d %H:%M:%S.%f')}")
-            print(Fore.CYAN + "[Action] " + Fore.WHITE + "Sending request...\n")
+        if len(samples) >= max_samples:
             break
+        try:
+            response = client.request(server, version=3, timeout=2)
+            now_perf = time.perf_counter()
+            now_sys = time.time()
+            sample_utc = now_sys + response.offset
+            samples.append((response.delay, response.offset, sample_utc, now_perf))
+        except Exception as e:
+            if not quiet:
+                print(Fore.RED + "[Sync] " + Fore.WHITE + f"{server} failed: {e}")
+
+    if not samples:
+        print(Fore.RED + "[Error] " + Fore.WHITE + "Could not connect to any NTP server.")
+        return None
+
+    samples.sort(key=lambda s: s[0])
+    top = samples[:3]
+
+    anchor_perf = time.perf_counter()
+    utc_projs = [sample_utc + (anchor_perf - sample_perf) for _, _, sample_utc, sample_perf in top]
+    utc_at_anchor = statistics.median(utc_projs)
+    offset_sec = statistics.median(offset for _, offset, _, _ in top)
+    best_delay_ms = top[0][0] * 1000.0
+
+    anchor = ClockAnchor(
+        utc_at_anchor=utc_at_anchor,
+        perf_at_anchor=anchor_perf,
+        offset_sec=offset_sec,
+        best_delay_ms=best_delay_ms,
+        samples_used=len(top),
+    )
+
+    if not quiet:
+        beijing_now = get_beijing_now(anchor)
+        print(
+            Fore.GREEN + "[Sync] " + Fore.WHITE
+            + f"Beijing time: {beijing_now.strftime('%Y-%m-%d %H:%M:%S.%f')} "
+            + f"(NTP delay {best_delay_ms:.1f}ms, PC offset {offset_sec * 1000:+.1f}ms, {len(top)} servers)"
+        )
+
+    return anchor
+
+
+def get_beijing_now(anchor: ClockAnchor) -> datetime:
+    """Return current estimated Beijing datetime from a ClockAnchor."""
+    utc_now = anchor.utc_at_anchor + (time.perf_counter() - anchor.perf_at_anchor)
+    return datetime.fromtimestamp(utc_now, timezone.utc).astimezone(BEIJING_TZ)
+
+
+def get_next_beijing_midnight(anchor: ClockAnchor) -> tuple[datetime, float]:
+    """
+    Compute the upcoming Beijing midnight datetime and its target perf_counter timestamp.
+    """
+    now_beijing = get_beijing_now(anchor)
+    midnight_beijing = (now_beijing + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    midnight_perf = anchor.perf_at_anchor + (midnight_beijing.timestamp() - anchor.utc_at_anchor)
+    return midnight_beijing, midnight_perf
+
+
+def sleep_until_perf(target_perf: float, spin_window: float = 0.003) -> None:
+    """
+    Sleep precisely until target_perf using coarse sleeps followed by
+    GIL-releasing yields so worker threads are never starved.
+    """
+    while True:
+        remaining = target_perf - time.perf_counter()
+        if remaining <= 0:
+            break
+        if remaining > 0.5:
+            time.sleep(min(0.5, remaining - 0.4))
+        elif remaining > 0.02:
+            time.sleep(min(0.01, remaining - 0.015))
+        elif remaining > spin_window:
+            time.sleep(min(0.002, remaining - spin_window))
         else:
-            time.sleep(0.0001)
+            time.sleep(0)
