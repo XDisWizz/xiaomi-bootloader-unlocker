@@ -118,7 +118,7 @@ def get_next_beijing_midnight(anchor: ClockAnchor) -> tuple[datetime, float]:
     return midnight_beijing, midnight_perf
 
 
-def sleep_until_perf(target_perf: float, spin_window: float = 0.003) -> None:
+def sleep_until_perf(target_perf: float, spin_window: float = 0.005) -> None:
     """
     Sleep precisely until target_perf using coarse sleeps followed by
     GIL-releasing yields so worker threads are never starved.

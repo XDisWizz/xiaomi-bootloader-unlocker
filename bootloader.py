@@ -6,6 +6,7 @@ Windows 1ms timer resolution, pre-spawned threads, and sub-millisecond schedulin
 
 from contextlib import contextmanager
 import ctypes
+import gc
 import json
 import shutil
 import statistics
@@ -40,26 +41,26 @@ SPAWN_BEFORE_SEC = 1.0
 
 def build_burst_offsets() -> list[float]:
     """
-    Build focused 30-thread fire offsets in milliseconds relative to burst start t0.
-    4 early threads (0..36ms), 18 dense core threads (45..164ms @ 7ms),
-    and 8 late tail threads (177..282ms @ 15ms).
+    Build sniper 30-thread fire offsets in milliseconds relative to burst start t0.
+    2 early scouts (0..10ms), 26 dense sniper threads (18..105.5ms @ 3.5ms),
+    and 2 late scouts (112..120ms). Total span: 120ms, core center: +61.75ms.
     """
-    early = [0.0, 12.0, 24.0, 36.0]
-    core = [45.0 + i * 7.0 for i in range(18)]
-    late = [177.0 + i * 15.0 for i in range(8)]
+    early = [0.0, 10.0]
+    core = [round(18.0 + i * 3.5, 2) for i in range(26)]
+    late = [112.0, 120.0]
     return early + core + late
 
 
 def compute_auto_delay(warm_rtt_ms: Optional[float], warm_conns: int) -> float:
     """
     Compute optimal burst start delay before Beijing midnight in milliseconds.
-    Centers the dense core (+105ms from t0) on 00:00:00.000 server arrival.
+    Scales by one-way warm transit (warm_rtt / 2) + empirically calibrated
+    midnight congestion ramp (+253ms) + sniper core center (+62ms).
     """
     if warm_conns >= 10 and warm_rtt_ms is not None:
-        one_way = warm_rtt_ms / 2.0
-        delay = round(one_way + 105.0, 1)
-        return max(160.0, min(450.0, delay))
-    return 500.0
+        delay = round(warm_rtt_ms / 2.0 + 315.0, 1)
+        return max(280.0, min(650.0, delay))
+    return 550.0
 
 
 @contextmanager
@@ -308,9 +309,15 @@ def dispatch_burst(
         t.start()
         threads.append(t)
 
-    for idx, fp in enumerate(fire_perfs):
-        sleep_until_perf(fp)
-        events[idx].set()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for idx, fp in enumerate(fire_perfs):
+            sleep_until_perf(fp)
+            events[idx].set()
+    finally:
+        if gc_was_enabled:
+            gc.enable()
 
     for t in threads:
         t.join()

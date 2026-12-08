@@ -4,7 +4,7 @@ Configuration module for feed time settings.
 
 from typing import Optional
 
-DEFAULT_FEED_TIME_MS = 220
+DEFAULT_FEED_TIME_MS = 425
 
 
 def get_feed_time_configuration() -> Optional[float]:
@@ -17,9 +17,9 @@ def get_feed_time_configuration() -> Optional[float]:
     while True:
         try:
             print("The bootloader application will be sent before midnight (Beijing Time).")
-            print("Example: 220 ms delay = burst starts at 23:59:59.780\n")
+            print("Example: 425 ms delay = burst starts at 23:59:59.575\n")
             print("Default: AUTO (measures warm latency ~2.6s before midnight and centers")
-            print("         the 30-thread burst on 00:00:00.000, typically ~200-230 ms)")
+            print("         the 120ms sniper burst on Xiaomi's flip window, ~410-440 ms)")
             user_input = input("Enter delay in ms (or press Enter for AUTO): ").strip()
 
             if user_input == "":
