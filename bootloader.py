@@ -35,7 +35,7 @@ APPLY_URL = "https://sgp-api.buy.mi.com/bbs/api/global/apply/bl-auth"
 PREWARM_URL = "https://sgp-api.buy.mi.com/bbs/api/global/user/bl-switch/state"
 BURST_COUNT = 30
 RESYNC_BEFORE_SEC = 30.0
-PREWARM_BEFORE_SEC = 2.6
+PREWARM_BEFORE_SEC = 4.5
 SPAWN_BEFORE_SEC = 1.0
 
 
@@ -370,14 +370,21 @@ def run_bootloader_unlock(
             print(Fore.CYAN + "[Scheduler] " + Fore.WHITE + "Running T-30s NTP precision re-sync...")
             new_anchor = sync_beijing_time(quiet=False)
             if new_anchor is not None:
-                anchor = new_anchor
-                midnight_perf = anchor.perf_at_anchor + (midnight_dt.timestamp() - anchor.utc_at_anchor)
+                if new_anchor.best_delay_ms <= anchor.best_delay_ms + 30.0:
+                    anchor = new_anchor
+                    midnight_perf = anchor.perf_at_anchor + (midnight_dt.timestamp() - anchor.utc_at_anchor)
+                else:
+                    print(
+                        Fore.YELLOW + "[Sync] " + Fore.WHITE
+                        + f"Keeping earlier NTP anchor (better delay: {anchor.best_delay_ms:.1f}ms "
+                        + f"vs {new_anchor.best_delay_ms:.1f}ms)"
+                    )
 
         if midnight_perf - time.perf_counter() > PREWARM_BEFORE_SEC:
             sleep_until_perf(midnight_perf - PREWARM_BEFORE_SEC, spin_window=0.05)
 
         warm_conns = session.prewarm_pool(PREWARM_URL, count=BURST_COUNT)
-        warm_rtt = session.measure_warm_rtt(PREWARM_URL, samples=2)
+        warm_rtt = session.measure_warm_rtt(PREWARM_URL, samples=1)
 
         if feed_time_shift is not None:
             effective_delay_ms = feed_time_shift

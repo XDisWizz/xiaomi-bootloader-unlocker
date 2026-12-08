@@ -16,7 +16,13 @@ import urllib.request
 from typing import Optional
 
 from auth_termux import authenticate_termux, is_termux
-from session_store import encode_session_bundle
+from session_store import (
+    clear_session,
+    encode_session_bundle,
+    load_session,
+    refresh_service_token_from_pass_token,
+    save_session,
+)
 
 LOGIN_URL = "https://sgp-api.buy.mi.com/bbs/api/global/user/login-in?callbackurl=https%3A%2F%2Fc.mi.com%2Fglobal%2F"
 TOKEN_COOKIE_NAME = "new_bbs_serviceToken"
@@ -94,7 +100,7 @@ def _wait_for_cdp(port: int, proc: subprocess.Popen, timeout: float = 15.0) -> t
     targets_url = f"http://127.0.0.1:{port}/json"
 
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
+        if proc.poll() is not None and proc.returncode != 0:
             if proc.returncode == 21:
                 raise RuntimeError(
                     "Helium login profile is already in use (exit code 21). "
@@ -281,10 +287,23 @@ def authenticate_user(
             return authenticate_termux(fresh=fresh)
         raise
 
-    from websockets.sync.client import connect
+    if fresh:
+        clear_session()
+        if os.path.isdir(PROFILE_DIR):
+            shutil.rmtree(PROFILE_DIR, ignore_errors=True)
+    else:
+        saved = load_session()
+        if saved and saved.get("uid") and saved.get("pt"):
+            refreshed = refresh_service_token_from_pass_token(
+                str(saved["uid"]), str(saved["pt"])
+            )
+            if refreshed:
+                saved["st"] = refreshed
+                save_session(saved)
+                print("✅ Session refreshed automatically from saved 30-day passToken.\n")
+                return refreshed
 
-    if fresh and os.path.isdir(PROFILE_DIR):
-        shutil.rmtree(PROFILE_DIR, ignore_errors=True)
+    from websockets.sync.client import connect
 
     port = _find_free_port()
 
@@ -340,14 +359,20 @@ def authenticate_user(
         req_id = 100
 
         while time.monotonic() < deadline:
-            if proc.poll() is not None:
+            req_id += 1
+            try:
+                result = _cdp_call(browser_ws, req_id, "Storage.getCookies")
+            except Exception:
                 print("❌ Helium browser was closed before login completed.\n")
                 sys.exit(1)
 
-            req_id += 1
-            result = _cdp_call(browser_ws, req_id, "Storage.getCookies")
-            token = _extract_service_token(result.get("cookies", []))
+            cookies = result.get("cookies", [])
+            token = _extract_service_token(cookies)
             if token:
+                uid = _pick_cookie(cookies, "userId", "account.xiaomi.com")
+                pt = _pick_cookie(cookies, "passToken", "account.xiaomi.com")
+                if uid and pt:
+                    save_session({"v": 1, "uid": uid, "pt": pt, "st": token})
                 print("✅ Login successful.\n")
                 _close_browser(proc, browser_ws)
                 return token

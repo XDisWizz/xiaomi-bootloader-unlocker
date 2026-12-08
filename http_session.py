@@ -75,13 +75,14 @@ class HTTP11Session:
         except Exception:
             return None
 
-    def prewarm_pool(self, url: str, count: int = 30) -> int:
+    def prewarm_pool(self, url: str, count: int = 30, timeout: float = 2.2) -> int:
         """
         Pre-establish keep-alive TLS connections using unauthenticated GET requests.
 
         Args:
             url: Target URL to warm connections against.
             count: Number of parallel connections to open.
+            timeout: Read timeout in seconds per probe so stalled sockets never delay burst.
 
         Returns:
             int: Count of connections that succeeded.
@@ -90,6 +91,7 @@ class HTTP11Session:
             "User-Agent": "okhttp/4.12.0",
             "Connection": "keep-alive",
         }
+        req_timeout = urllib3.Timeout(connect=1.8, read=timeout)
         lock = threading.Lock()
         success_count = 0
 
@@ -100,6 +102,7 @@ class HTTP11Session:
                     "GET",
                     url,
                     headers=probe_headers,
+                    timeout=req_timeout,
                     preload_content=False,
                 )
                 _ = response.data
@@ -117,13 +120,14 @@ class HTTP11Session:
 
         return success_count
 
-    def measure_warm_rtt(self, url: str, samples: int = 2) -> Optional[float]:
+    def measure_warm_rtt(self, url: str, samples: int = 1, timeout: float = 1.5) -> Optional[float]:
         """
         Measure warm HTTPS round-trip time in milliseconds reusing a pooled connection.
 
         Args:
             url: Target URL to probe.
             samples: Number of sequential probes.
+            timeout: Read timeout in seconds per probe.
 
         Returns:
             Optional[float]: Minimum observed RTT in ms, or None if all probes failed.
@@ -132,6 +136,7 @@ class HTTP11Session:
             "User-Agent": "okhttp/4.12.0",
             "Connection": "keep-alive",
         }
+        req_timeout = urllib3.Timeout(connect=1.0, read=timeout)
         rtts: list[float] = []
 
         for _ in range(samples):
@@ -141,6 +146,7 @@ class HTTP11Session:
                     "GET",
                     url,
                     headers=probe_headers,
+                    timeout=req_timeout,
                     preload_content=False,
                 )
                 _ = response.data
